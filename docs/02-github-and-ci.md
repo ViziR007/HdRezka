@@ -1,0 +1,316 @@
+# GitHub і CI: покроковий посібник
+
+Як зберігати проєкт на GitHub, працювати через гілки й Pull Request і запускати
+тести автоматично (CI) за допомогою GitHub Actions.
+
+---
+
+## 1. Основні поняття (за 2 хвилини)
+
+| Термін | Простими словами |
+|---|---|
+| **Репозиторій (repo)** | папка проєкту з усією історією змін |
+| **Коміт (commit)** | «знімок» змін з описом: що і навіщо змінили |
+| **Гілка (branch)** | окрема лінія роботи. `main` — головна, стабільна версія |
+| **Push** | відправити свої коміти на GitHub |
+| **Pull** | забрати чужі зміни з GitHub до себе |
+| **Pull Request (PR)** | прохання влити вашу гілку в `main`; тут роблять ревʼю й запускається CI |
+| **Merge** | влити гілку в `main` |
+| **CI** (Continuous Integration) | сервер, який сам запускає тести на кожну зміну |
+| **GitHub Actions** | вбудований у GitHub CI. Налаштовується файлами в `.github/workflows/` |
+| **Workflow** | один такий файл: «коли» запускати і «що» робити |
+| **Artifact** | файл, який CI зберіг після запуску (у нас — звіт Allure) |
+
+## 2. Одноразове налаштування
+
+### 2.1 Git знає, хто ви
+
+```powershell
+git config --global user.name "Ваше Ім'я"
+```
+
+Для особистого публічного проєкту краще не світити робочу пошту в історії комітів.
+Використайте приховану адресу GitHub: **Settings → Emails → «Keep my email addresses
+private»**. Там буде адреса вигляду `12345+нік@users.noreply.github.com`.
+Задайте її лише для цього проєкту (команду запускати в папці проєкту):
+
+```powershell
+git config user.email "12345+нік@users.noreply.github.com"
+```
+
+> У цьому проєкті так уже налаштовано.
+
+### 2.2 Вхід у GitHub з консолі
+
+Найпростіше — через GitHub CLI (`gh`):
+
+```powershell
+gh auth login
+```
+
+Обирайте: GitHub.com → SSH (або HTTPS) → Login with a web browser.
+Перевірка: `gh auth status`.
+
+### 2.3 Створити репозиторій і перший push
+
+> Для цього проєкту репозиторій **уже створено**: `Ivansobko007/automation-exercise-ui-tests`
+> (приватний, поки порожній), а remote `origin` налаштовано. Лишилося лише відправити код:
+>
+> ```powershell
+> git push -u origin main
+> ```
+
+Для нового проєкту в майбутньому все робить одна команда, запущена в папці проєкту:
+
+```powershell
+gh repo create назва-репо --private --source . --remote origin --push
+```
+
+`--private` створює приватний репозиторій, `--public` — публічний.
+Видимість можна змінити пізніше: **Settings → General → Danger Zone → Change visibility**.
+
+**Для резюме репозиторій має бути публічним**, інакше рекрутер його не побачить.
+Перед тим як відкрити, перевірте, що в коді немає паролів, токенів і робочих даних.
+
+## 3. Щоденна робота: гілка → коміт → PR → CI → merge
+
+Ніколи не працюйте прямо в `main`. Кожна задача — окрема гілка.
+
+```powershell
+# 1. Оновити main
+git checkout main
+git pull
+
+# 2. Створити гілку для задачі
+git checkout -b feature/subscription-test
+
+# 3. ...пишемо тест, запускаємо локально: ./gradlew test...
+
+# 4. Подивитися, що змінилось
+git status
+git diff
+
+# 5. Закомітити
+git add .
+git commit -m "Add subscription test for the footer"
+
+# 6. Відправити гілку на GitHub
+git push -u origin feature/subscription-test
+
+# 7. Відкрити Pull Request
+gh pr create --fill
+```
+
+Далі на сторінці PR на GitHub:
+1. CI сам запускає тести. Унизу PR видно ✅ або ❌.
+2. Якщо ❌, натисніть **Details**, подивіться лог, виправте, зробіть новий коміт і push:
+   CI перезапуститься сам.
+3. Коли все ✅ — **Merge pull request** → **Delete branch**.
+
+### Назви гілок
+
+| Префікс | Для чого | Приклад |
+|---|---|---|
+| `feature/` | нові тести чи можливості | `feature/login-tests` |
+| `fix/` | виправлення тесту | `fix/flaky-cart-modal` |
+| `chore/` | налаштування, залежності | `chore/update-selenide` |
+
+Якщо працюєте з Jira, додайте ключ задачі: `feature/QA-12-login-tests`
+(див. [03-jira.md](03-jira.md)).
+
+### Повідомлення коміту
+
+Коротко, англійською, у наказовому способі: що робить коміт.
+
+- ✅ `Add brand filter tests`
+- ✅ `Fix flaky add-to-cart click covered by ad`
+- ❌ `fix`, `changes`, `asdf`, `wip`
+
+## 4. Як працює наш CI
+
+Файл: [`.github/workflows/ui-tests.yml`](../.github/workflows/ui-tests.yml). Розберімо його.
+
+```yaml
+name: UI tests                     # назва, яку видно на вкладці Actions
+
+on:                                # КОЛИ запускати
+  push:
+    branches: [main]               # при кожному push у main
+  pull_request:                    # на кожен Pull Request
+  workflow_dispatch:               # вручну, кнопкою "Run workflow"
+    inputs:
+      tags:                        # поле, яке можна заповнити при ручному запуску
+        description: "JUnit tag to run (e.g. smoke). Empty = all tests"
+        default: ""
+
+jobs:
+  ui-tests:
+    runs-on: ubuntu-latest         # ДЕ: чиста віртуальна машина Linux, на ній уже є Chrome
+    steps:                         # ЩО робити, по черзі
+      - uses: actions/checkout@v4          # 1. завантажити код репозиторію
+      - uses: actions/setup-java@v4        # 2. поставити Java 21
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4   # 3. Gradle + кеш залежностей (швидші запуски)
+
+      - name: Run tests                    # 4. запустити тести
+        env:
+          TAGS: ${{ inputs.tags }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$TAGS" ]; then ./gradlew test -Ptags="$TAGS"; else ./gradlew test; fi
+
+      - name: Build Allure report          # 5. зібрати звіт
+        if: always()                       #    навіть якщо тести впали (тоді він найпотрібніший)
+        run: ./gradlew allureReport
+
+      - name: Upload Allure report         # 6. зберегти звіт як артефакт
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-report
+          path: build/reports/allure-report/allureReport
+```
+
+`uses:` — готова дія від когось (як бібліотека), `run:` — звичайні команди в терміналі.
+
+### Як подивитися результат
+
+1. Репозиторій → вкладка **Actions**.
+2. Клікніть потрібний запуск, далі job **ui-tests**.
+3. Розгорніть крок **Run tests**: там той самий вивід, що й локально (PASSED/FAILED).
+4. Унизу сторінки запуску, в розділі **Artifacts**, завантажте `allure-report`, розпакуйте
+   й відкрийте `index.html`. Якщо звіт не відкривається з диска, виконайте в розпакованій
+   папці `npx http-server` або `python -m http.server` і відкрийте адресу з консолі.
+
+### Як запустити вручну (наприклад, лише smoke)
+
+**Actions** → **UI tests** (ліворуч) → **Run workflow** → у полі `tags` впишіть `smoke` → **Run workflow**.
+
+Або з консолі:
+
+```powershell
+gh workflow run ui-tests.yml -f tags=smoke
+gh run watch
+```
+
+## 5. Корисні доповнення до CI
+
+### 5.1 Нічний запуск за розкладом
+
+Додайте в `on:` блок `schedule`. Час у UTC, формат cron:
+`хвилина година день місяць день_тижня`.
+
+```yaml
+on:
+  schedule:
+    - cron: "0 3 * * 1-5"     # щобудня о 03:00 UTC
+```
+
+### 5.2 Бейдж статусу в README
+
+Додайте на початок `README.md`, і всі бачитимуть, чи проходять тести:
+
+```markdown
+![UI tests](https://github.com/Ivansobko007/automation-exercise-ui-tests/actions/workflows/ui-tests.yml/badge.svg)
+```
+
+### 5.3 Звіт Allure на GitHub Pages (посилання замість завантаження)
+
+Звіт стане доступним за адресою `https://<нік>.github.io/<репо>/`, і посилання можна
+дати в резюме.
+
+> GitHub Pages безкоштовні для **публічних** репозиторіїв. Для приватних потрібен платний план.
+
+1. **Settings → Pages → Source: GitHub Actions**.
+2. У workflow замініть крок **Upload Allure report** на крок `Upload report for Pages`
+   (він лишається всередині job `ui-tests`). Нижче, на тому ж рівні відступу, що й
+   `ui-tests:`, додайте другий job `deploy-report`:
+
+```yaml
+      - name: Upload report for Pages
+        if: always() && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/reports/allure-report/allureReport
+
+  deploy-report:
+    needs: ui-tests
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+```
+
+### 5.4 Секрети (паролі, токени)
+
+**Ніколи** не пишіть паролі й токени в код: навіть після видалення вони лишаються
+в історії git.
+
+1. **Settings → Secrets and variables → Actions → New repository secret**.
+2. Назва `JIRA_API_TOKEN`, значення — сам токен.
+3. У workflow: `${{ secrets.JIRA_API_TOKEN }}`.
+
+GitHub сам приховує значення секретів у логах (`***`).
+
+### 5.5 Захист гілки main
+
+Щоб у `main` нічого не потрапляло без PR і зелених тестів:
+**Settings → Branches → Add branch ruleset** (або **Rules → Rulesets**):
+
+- Target: `main`;
+- ✅ Require a pull request before merging;
+- ✅ Require status checks to pass → додайте `ui-tests`;
+- ✅ Block force pushes.
+
+> Для приватних репозиторіїв на безкоштовному плані ці правила не діють,
+> а для публічних працюють безкоштовно.
+
+### 5.6 Автооновлення залежностей (Dependabot)
+
+Файл `.github/dependabot.yml`. Раз на тиждень GitHub сам відкриватиме PR з новими
+версіями Selenide, JUnit тощо, і CI перевірить, що нічого не зламалось:
+
+```yaml
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+```
+
+## 6. Типові проблеми в CI
+
+| Помилка | Причина | Рішення |
+|---|---|---|
+| `./gradlew: Permission denied` | у `gradlew` немає права на виконання | `git update-index --chmod=+x gradlew`, потім коміт (у нас уже зроблено) |
+| `/bin/sh^M: bad interpreter` | Windows-переноси рядків (CRLF) у `gradlew` | файл `.gitattributes` з `* text=auto eol=lf` (у нас уже є) |
+| Локально проходить, у CI падає | інший розмір екрана, повільніша машина | задайте `browserSize`, використовуйте очікування Selenide, а не `sleep` |
+| `Could not resolve ...` | не завантажилась залежність | перезапустіть job; перевірте назву й версію в `build.gradle.kts` |
+| Тести впали, а звіту немає | крок звіту без `if: always()` | додати `if: always()` |
+
+## 7. Як оформити репозиторій для резюме
+
+1. Зробіть репозиторій **публічним**.
+2. Праворуч на сторінці репозиторію натисніть ⚙️ біля **About**: додайте опис і теги
+   (topics): `test-automation`, `selenide`, `java`, `junit5`, `allure`, `page-object`,
+   `github-actions`.
+3. У профілі GitHub → **Customize your pins** → закріпіть цей репозиторій.
+4. Додайте бейдж CI (5.2) і посилання на звіт Allure (5.3) на початок README.
+5. Тримайте історію комітів чистою: зрозумілі повідомлення, робота через PR.
+6. У резюме опишіть коротко, наприклад: *«UI test framework: Java 21, Selenide,
+   JUnit 5, Allure, Page Object; 37 tests (search, filters, cart); CI on GitHub Actions
+   with Allure report»* і дайте посилання.
