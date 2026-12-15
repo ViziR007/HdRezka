@@ -53,8 +53,8 @@ gh auth login
 
 ### 2.3 Створити репозиторій і перший push
 
-> Для цього проєкту репозиторій **уже створено**: `Ivansobko007/automation-exercise-ui-tests`
-> (приватний, поки порожній), а remote `origin` налаштовано. Лишилося лише відправити код:
+> Для цього проєкту репозиторій **уже створено**: [`ViziR007/HdRezka`](https://github.com/ViziR007/HdRezka)
+> (публічний), а remote `origin` налаштовано. Перший раз код відправляють так:
 >
 > ```powershell
 > git push -u origin main
@@ -213,7 +213,7 @@ on:
 Додайте на початок `README.md`, і всі бачитимуть, чи проходять тести:
 
 ```markdown
-![UI tests](https://github.com/Ivansobko007/automation-exercise-ui-tests/actions/workflows/ui-tests.yml/badge.svg)
+![UI tests](https://github.com/ViziR007/HdRezka/actions/workflows/ui-tests.yml/badge.svg)
 ```
 
 ### 5.3 Звіт Allure на GitHub Pages (посилання замість завантаження)

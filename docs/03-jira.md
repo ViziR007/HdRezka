@@ -31,7 +31,7 @@
 **Налаштування (один раз):**
 1. Jira → **Apps → Explore more apps** → знайдіть **GitHub for Jira** (від Atlassian) → **Get app**.
 2. **Connect GitHub organization** → увійдіть у GitHub → дозвольте доступ до репозиторію
-   `automation-exercise-ui-tests`.
+   `HdRezka`.
 
 **Як користуватися:** просто пишіть ключ задачі (`QA-12`):
 
