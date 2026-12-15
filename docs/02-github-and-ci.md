@@ -101,11 +101,15 @@ git push -u origin feature/subscription-test
 gh pr create --fill
 ```
 
-Далі на сторінці PR на GitHub:
-1. CI сам запускає тести. Унизу PR видно ✅ або ❌.
-2. Якщо ❌, натисніть **Details**, подивіться лог, виправте, зробіть новий коміт і push:
-   CI перезапуститься сам.
+Далі:
+1. Перед PR запустіть тести локально: `./gradlew test`. У нашому проєкті CI автоматично
+   не запускається (чому — див. розділ 4.1), тож локальний прогін і є головною перевіркою.
+2. За бажанням запустіть CI для своєї гілки вручну (розділ 4, «Як запустити вручну»):
+   у полі **Use workflow from** оберіть свою гілку.
 3. Коли все ✅ — **Merge pull request** → **Delete branch**.
+
+> У типовому проєкті CI запускається сам на кожен PR, і ✅/❌ видно внизу PR.
+> Для цього в `on:` додають `pull_request:` і `push:` (див. розділ 4.1).
 
 ### Назви гілок
 
@@ -131,55 +135,96 @@ gh pr create --fill
 Файл: [`.github/workflows/ui-tests.yml`](../.github/workflows/ui-tests.yml). Розберімо його.
 
 ```yaml
-name: UI tests                     # назва, яку видно на вкладці Actions
+name: UI tests
 
-on:                                # КОЛИ запускати
-  push:
-    branches: [main]               # при кожному push у main
-  pull_request:                    # на кожен Pull Request
-  workflow_dispatch:               # вручну, кнопкою "Run workflow"
+# Manual runs only: the site shows a bot-verification page to GitHub-hosted runners,
+# so automatic runs on push / pull_request failed for reasons unrelated to the code.
+on:
+  workflow_dispatch:
     inputs:
-      tags:                        # поле, яке можна заповнити при ручному запуску
+      tags:
         description: "JUnit tag to run (e.g. smoke). Empty = all tests"
+        required: false
         default: ""
 
 jobs:
   ui-tests:
-    runs-on: ubuntu-latest         # ДЕ: чиста віртуальна машина Linux, на ній уже є Chrome
-    steps:                         # ЩО робити, по черзі
-      - uses: actions/checkout@v4          # 1. завантажити код репозиторію
-      - uses: actions/setup-java@v4        # 2. поставити Java 21
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
-      - uses: gradle/actions/setup-gradle@v4   # 3. Gradle + кеш залежностей (швидші запуски)
 
-      - name: Run tests                    # 4. запустити тести
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Tests and report run in one Gradle call: a separate `allureReport` call finds no results.
+      # --continue builds the report even when tests fail.
+      - name: Run tests and build Allure report
         env:
           TAGS: ${{ inputs.tags }}
         run: |
           chmod +x gradlew
-          if [ -n "$TAGS" ]; then ./gradlew test -Ptags="$TAGS"; else ./gradlew test; fi
+          if [ -n "$TAGS" ]; then
+            ./gradlew test allureReport --continue -Ptags="$TAGS"
+          else
+            ./gradlew test allureReport --continue
+          fi
 
-      - name: Build Allure report          # 5. зібрати звіт
-        if: always()                       #    навіть якщо тести впали (тоді він найпотрібніший)
-        run: ./gradlew allureReport
-
-      - name: Upload Allure report         # 6. зберегти звіт як артефакт
+      - name: Upload Allure report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: allure-report
           path: build/reports/allure-report/allureReport
+          if-no-files-found: error
 ```
 
 `uses:` — готова дія від когось (як бібліотека), `run:` — звичайні команди в терміналі.
+
+### 4.1 Чому CI запускається лише вручну
+
+Спершу CI запускався сам на кожен push у `main` і на кожен PR:
+
+```yaml
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+```
+
+Перший запуск пройшов 37 з 37. Але далі всі тести почали падати однаково:
+`Element not found {.features_items h2.title}`. Скріншоти у звіті Allure показали
+причину: замість сайту — сторінка «Please wait while your request is being verified...».
+Сайт перевіряє на бота запити із серверів GitHub Actions і не пускає їх далі.
+
+Висновки, які варто запам'ятати:
+- **Це падіння через середовище, а не баг продукту і не баг тесту.** Звіт зі скріншотами
+  допоміг зрозуміти це за хвилину, а не годину.
+- **Перевірки на бота не обходять.** Якщо це ваш продукт, просять команду вимкнути
+  перевірку для тестового середовища або дозволити IP-адреси CI.
+- **Перезапуск не лікує стабільну проблему.** Ми перезапустили, і результат не змінився.
+- Тому автоматичні запуски вимкнено, а **Run workflow** лишився: так можна перевірити,
+  чи пропускає сайт сервери GitHub знову. Якщо пропускає, поверніть блок `on:` вище.
+
+Що тут важливо:
+- `test allureReport` в **одній** команді Gradle. Якщо запустити звіт окремою командою,
+  Gradle не бачить результатів тестів і звіт виходить порожнім (`NO-SOURCE`).
+- `--continue` — зібрати звіт, навіть якщо тести впали. Сам крок при цьому все одно
+  стане червоним, тож падіння не загубиться.
+- `if: always()` у завантаженні звіту — зберегти його і після падіння тестів.
+- `if-no-files-found: error` — якщо звіту немає, крок впаде, а не мовчки пропуститься.
+- `@v7`, `@v6` — версії дій. Застарілі версії GitHub позначає попередженням;
+  оновлюйте їх (або доручіть це Dependabot, розділ 5.6).
 
 ### Як подивитися результат
 
 1. Репозиторій → вкладка **Actions**.
 2. Клікніть потрібний запуск, далі job **ui-tests**.
-3. Розгорніть крок **Run tests**: там той самий вивід, що й локально (PASSED/FAILED).
+3. Розгорніть крок **Run tests and build Allure report**: там той самий вивід, що й локально (PASSED/FAILED).
 4. Унизу сторінки запуску, в розділі **Artifacts**, завантажте `allure-report`, розпакуйте
    й відкрийте `index.html`. Якщо звіт не відкривається з диска, виконайте в розпакованій
    папці `npx http-server` або `python -m http.server` і відкрийте адресу з консолі.
@@ -231,7 +276,7 @@ on:
 ```yaml
       - name: Upload report for Pages
         if: always() && github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: build/reports/allure-report/allureReport
 
@@ -247,7 +292,7 @@ on:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 ```
 
 ### 5.4 Секрети (паролі, токени)
@@ -262,6 +307,9 @@ on:
 GitHub сам приховує значення секретів у логах (`***`).
 
 ### 5.5 Захист гілки main
+
+> Вимога зелених перевірок має сенс, лише коли CI запускається сам на кожен PR.
+> У нашому проєкті з ручним запуском вмикайте тільки «Require a pull request».
 
 Щоб у `main` нічого не потрапляло без PR і зелених тестів:
 **Settings → Branches → Add branch ruleset** (або **Rules → Rulesets**):
@@ -301,6 +349,7 @@ updates:
 | Локально проходить, у CI падає | інший розмір екрана, повільніша машина | задайте `browserSize`, використовуйте очікування Selenide, а не `sleep` |
 | `Could not resolve ...` | не завантажилась залежність | перезапустіть job; перевірте назву й версію в `build.gradle.kts` |
 | Тести впали, а звіту немає | крок звіту без `if: always()` | додати `if: always()` |
+| `allureReport NO-SOURCE`, артефакт порожній | звіт зібрано окремою командою Gradle | `./gradlew test allureReport --continue` однією командою |
 
 ## 7. Як оформити репозиторій для резюме
 

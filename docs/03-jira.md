@@ -95,6 +95,10 @@ Jira Automation — правила «**Якщо** сталося X → **то** 
 - `JIRA_WEBHOOK_URL` — URL з правила;
 - `JIRA_WEBHOOK_SECRET` — Secret з правила.
 
+> У нашому проєкті CI запускається лише вручну (див. [02-github-and-ci.md](02-github-and-ci.md),
+> розділ 4.1), тож це правило спрацює лише після ручного запуску. Повна користь від нього —
+> коли CI запускається сам.
+
 **Крок 3. Крок у workflow.** Додайте в кінець `steps` у `.github/workflows/ui-tests.yml`:
 
 ```yaml
@@ -170,7 +174,7 @@ Jira: задача QA-12 "Automate subscription test"   (To Do)
   │
   ├─ пишемо тест, коміт "QA-12 Add subscription test", push
   │
-  ├─ gh pr create  → GitHub Actions запускає тести  ✅
+  ├─ ./gradlew test локально ✅, gh pr create, за потреби Run workflow у CI
   │      → у задачі QA-12 видно PR і статус CI
   │
   └─ Merge PR
