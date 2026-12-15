@@ -131,49 +131,65 @@ gh pr create --fill
 Файл: [`.github/workflows/ui-tests.yml`](../.github/workflows/ui-tests.yml). Розберімо його.
 
 ```yaml
-name: UI tests                     # назва, яку видно на вкладці Actions
+name: UI tests
 
-on:                                # КОЛИ запускати
+on:
   push:
-    branches: [main]               # при кожному push у main
-  pull_request:                    # на кожен Pull Request
-  workflow_dispatch:               # вручну, кнопкою "Run workflow"
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
     inputs:
-      tags:                        # поле, яке можна заповнити при ручному запуску
+      tags:
         description: "JUnit tag to run (e.g. smoke). Empty = all tests"
+        required: false
         default: ""
 
 jobs:
   ui-tests:
-    runs-on: ubuntu-latest         # ДЕ: чиста віртуальна машина Linux, на ній уже є Chrome
-    steps:                         # ЩО робити, по черзі
-      - uses: actions/checkout@v4          # 1. завантажити код репозиторію
-      - uses: actions/setup-java@v4        # 2. поставити Java 21
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
-      - uses: gradle/actions/setup-gradle@v4   # 3. Gradle + кеш залежностей (швидші запуски)
 
-      - name: Run tests                    # 4. запустити тести
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Tests and report run in one Gradle call: a separate `allureReport` call finds no results.
+      # --continue builds the report even when tests fail.
+      - name: Run tests and build Allure report
         env:
           TAGS: ${{ inputs.tags }}
         run: |
           chmod +x gradlew
-          if [ -n "$TAGS" ]; then ./gradlew test -Ptags="$TAGS"; else ./gradlew test; fi
+          if [ -n "$TAGS" ]; then
+            ./gradlew test allureReport --continue -Ptags="$TAGS"
+          else
+            ./gradlew test allureReport --continue
+          fi
 
-      - name: Build Allure report          # 5. зібрати звіт
-        if: always()                       #    навіть якщо тести впали (тоді він найпотрібніший)
-        run: ./gradlew allureReport
-
-      - name: Upload Allure report         # 6. зберегти звіт як артефакт
+      - name: Upload Allure report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: allure-report
           path: build/reports/allure-report/allureReport
+          if-no-files-found: error
 ```
 
 `uses:` — готова дія від когось (як бібліотека), `run:` — звичайні команди в терміналі.
+
+Що тут важливо:
+- `test allureReport` в **одній** команді Gradle. Якщо запустити звіт окремою командою,
+  Gradle не бачить результатів тестів і звіт виходить порожнім (`NO-SOURCE`).
+- `--continue` — зібрати звіт, навіть якщо тести впали. Сам крок при цьому все одно
+  стане червоним, тож падіння не загубиться.
+- `if: always()` у завантаженні звіту — зберегти його і після падіння тестів.
+- `if-no-files-found: error` — якщо звіту немає, крок впаде, а не мовчки пропуститься.
+- `@v7`, `@v6` — версії дій. Застарілі версії GitHub позначає попередженням;
+  оновлюйте їх (або доручіть це Dependabot, розділ 5.6).
 
 ### Як подивитися результат
 
@@ -231,7 +247,7 @@ on:
 ```yaml
       - name: Upload report for Pages
         if: always() && github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: build/reports/allure-report/allureReport
 
@@ -247,7 +263,7 @@ on:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 ```
 
 ### 5.4 Секрети (паролі, токени)
@@ -301,6 +317,7 @@ updates:
 | Локально проходить, у CI падає | інший розмір екрана, повільніша машина | задайте `browserSize`, використовуйте очікування Selenide, а не `sleep` |
 | `Could not resolve ...` | не завантажилась залежність | перезапустіть job; перевірте назву й версію в `build.gradle.kts` |
 | Тести впали, а звіту немає | крок звіту без `if: always()` | додати `if: always()` |
+| `allureReport NO-SOURCE`, артефакт порожній | звіт зібрано окремою командою Gradle | `./gradlew test allureReport --continue` однією командою |
 
 ## 7. Як оформити репозиторій для резюме
 
