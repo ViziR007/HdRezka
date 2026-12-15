@@ -1,9 +1,8 @@
 name: UI tests
 
+# Manual runs only: the site shows a bot-verification page to GitHub-hosted runners,
+# so automatic runs on push / pull_request failed for reasons unrelated to the code.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
     inputs:
       tags:

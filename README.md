@@ -31,7 +31,7 @@
 | **JUnit 5** | тест-раннер: `@Test`, параметризовані тести, теги |
 | **AssertJ** | зрозумілі перевірки (`assertThat(...)`), у тому числі soft assertions |
 | **Allure** | HTML-звіт із кроками, скріншотами та розбивкою за фічами |
-| **GitHub Actions** | запуск тестів у CI при кожному push і pull request |
+| **GitHub Actions** | запуск тестів у CI (вручну, кнопкою Run workflow) |
 
 ## Структура проєкту
 
@@ -252,9 +252,10 @@ void addProductFromCatalogue() {
 
 - `./gradlew allureReport` будує HTML-звіт: дерево Epic → Feature → тест, кроки
   кожного тесту і скріншот у місці падіння.
-- `.github/workflows/ui-tests.yml` запускає тести в GitHub Actions на кожен push
-  у `main` і на кожен pull request, а звіт Allure зберігається як артефакт збірки.
-  Через **Run workflow** можна вручну запустити лише smoke (`tags: smoke`).
+- `.github/workflows/ui-tests.yml` запускає тести в GitHub Actions кнопкою
+  **Run workflow** (можна лише smoke: `tags: smoke`), а звіт Allure зберігається
+  як артефакт збірки. Автоматичні запуски вимкнено, бо сайт показує серверам GitHub
+  сторінку перевірки на бота; подробиці в [docs/02-github-and-ci.md](docs/02-github-and-ci.md), розділ 4.1.
 
 ## Як додати новий тест
 
