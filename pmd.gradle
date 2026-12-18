@@ -1,0 +1,7 @@
+pmd {
+    toolVersion = '7.30.0'
+    ignoreFailures = false
+    consoleOutput = true
+    ruleSets = []
+    ruleSetFiles = files('config/pmd-rules.xml')
+}

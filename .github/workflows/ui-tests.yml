@@ -1,12 +1,12 @@
 name: UI tests
 
 # Manual runs only: the site shows a bot-verification page to GitHub-hosted runners,
-# so automatic runs on push / pull_request failed for reasons unrelated to the code.
+# so automatic runs failed for reasons unrelated to the code.
 on:
   workflow_dispatch:
     inputs:
       tags:
-        description: "JUnit tag to run (e.g. smoke). Empty = all tests"
+        description: "Cucumber tags, e.g. @smoke or \"@search and not @regression\". Empty = all scenarios"
         required: false
         default: ""
 
@@ -23,17 +23,17 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      # Tests and report run in one Gradle call: a separate `allureReport` call finds no results.
-      # --continue builds the report even when tests fail.
-      - name: Run tests and build Allure report
+      # Tests, the rerun of failed scenarios and the report run in one Gradle call:
+      # a separate `allureReport` call finds no results. --continue builds the report even when tests fail.
+      - name: Run scenarios and build Allure report
         env:
           TAGS: ${{ inputs.tags }}
         run: |
           chmod +x gradlew
           if [ -n "$TAGS" ]; then
-            ./gradlew test allureReport --continue -Ptags="$TAGS"
+            ./gradlew test rerunFailed allureReport --continue -Dcucumber.filter.tags="$TAGS"
           else
-            ./gradlew test allureReport --continue
+            ./gradlew test rerunFailed allureReport --continue
           fi
 
       - name: Upload Allure report

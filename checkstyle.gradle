@@ -1,0 +1,7 @@
+checkstyle {
+    toolVersion = '10.21.4'
+    ignoreFailures = false
+    showViolations = true
+    maxWarnings = 0
+    configFile = file('config/checkstyle.xml')
+}
