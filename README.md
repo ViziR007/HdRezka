@@ -28,6 +28,7 @@ Hooks, класи параметрів, Checkstyle і PMD.
 | [GitHub і CI](docs/02-github-and-ci.md) | гілки, коміти, Pull Request, GitHub Actions, звіт Allure, секрети, оформлення для резюме |
 | [Jira](docs/03-jira.md) | зв'язок задач із кодом, Jira Automation, автоматичні баги при падінні тестів |
 | [Зразковий тест](docs/04-reference-test.md) | один тест, у якому зібрано всі правила: розбір кожного шару і чекліст для порівняння |
+| [Дослідження сайту](docs/05-exploring-the-site.md) | як перед тестом знайти й перевірити API, локатори та сторінки за логіном: DevTools, Postman, curl |
 
 ## Стек
 
