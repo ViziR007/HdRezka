@@ -15,7 +15,10 @@ Hooks, класи параметрів, Checkstyle і PMD.
 - фільтр **за брендами**;
 - **пошук** товарів;
 - сторінку **деталей товару**;
-- **кошик**.
+- **кошик**;
+- **оформлення замовлення** зареєстрованим користувачем: акаунт створюється через API,
+  а після тесту видаляється. Це [зразковий тест](docs/04-reference-test.md), з яким можна
+  порівнювати всі інші.
 
 ## Документація
 
@@ -24,6 +27,7 @@ Hooks, класи параметрів, Checkstyle і PMD.
 | [Як писати автотести](docs/01-writing-tests.md) | як влаштований проєкт, як писати сценарії, кроки і Page Objects, правила, приклад нового тесту від нуля |
 | [GitHub і CI](docs/02-github-and-ci.md) | гілки, коміти, Pull Request, GitHub Actions, звіт Allure, секрети, оформлення для резюме |
 | [Jira](docs/03-jira.md) | зв'язок задач із кодом, Jira Automation, автоматичні баги при падінні тестів |
+| [Зразковий тест](docs/04-reference-test.md) | один тест, у якому зібрано всі правила: розбір кожного шару і чекліст для порівняння |
 
 ## Стек
 
@@ -35,6 +39,7 @@ Hooks, класи параметрів, Checkstyle і PMD.
 | **TestNG** | запускає сценарії Cucumber, у тому числі паралельно |
 | **PicoContainer** | передає спільні дані сценарію (`WorldOfData`) у класи кроків |
 | **Selenide** | керує браузером, сам чекає на елементи (без `Thread.sleep`) |
+| **RestAssured** | запити до API сайту: створити й видалити тестового користувача |
 | **AssertJ** | перевірки (`assertThat(...)`), у тому числі soft assertions |
 | **Allure** | HTML-звіт: сценарії, кроки, скріншоти при падінні |
 | **Lombok** | прибирає шаблонний код (гетери, конструктори) |
@@ -49,6 +54,12 @@ src/main/java/                       ← "бібліотека" фреймвор
 ├── driver/
 │   ├── Browser.java                 налаштування Selenide: браузер, таймаути, блокування реклами, Allure
 │   └── baseclass/BaseClass.java     базовий клас Page Objects: відкрити сторінку, клік, ввести текст, дочекатися...
+├── model/api/                       робота з API сайту
+│   ├── client/ApiClient.java        базовий URL, формат запиту, запис запитів у звіт Allure
+│   ├── dto/ApiResult.java           відповідь API: responseCode і message
+│   └── services/UserApi.java        створити / видалити акаунт
+├── model/dto/UserAccount.java       дані користувача: з них і створюють акаунт, і перевіряють сторінку
+├── model/data/UserAccountFactory.java  новий унікальний користувач для кожного сценарію
 ├── model/ui/
 │   ├── dto/Product.java             назва і ціна товару
 │   └── pages/                       Page Objects: одна сторінка = один клас
@@ -60,7 +71,10 @@ src/main/java/                       ← "бібліотека" фреймвор
 │       ├── HomePage.java
 │       ├── ProductsPage.java        каталог + пошук
 │       ├── ProductDetailsPage.java
-│       └── CartPage.java
+│       ├── CartPage.java
+│       ├── LoginPage.java
+│       ├── CheckoutPage.java        адреса доставки й огляд замовлення
+│       └── PaymentPage.java
 └── params/                          константи й налаштування
     ├── GeneralParam.java            URL сайту, браузер, headless, таймаути
     ├── UrlParams.java               адреси сторінок
@@ -72,13 +86,14 @@ src/test/java/                       ← самі тести
 │   └── RunFailedScenariosTest.java  повторний запуск лише впалих сценаріїв
 ├── steps/
 │   ├── Hooks.java                   що виконується до і після кожного сценарію
+│   ├── api/UserApiSteps.java        створення користувача через API і його видалення після сценарію
 │   └── ui/                          кроки (step definitions), згруповані за розділами
-│       ├── navigation/  catalogue/  search/  product/  cart/
+│       ├── navigation/  catalogue/  search/  product/  cart/  login/  checkout/
 └── datastore/WorldOfData.java       дані, які сценарій запам'ятовує між кроками
 
 src/test/resources/
 ├── features/ui/                     сценарії (.feature), згруповані за розділами
-│   ├── navigation/  catalogue/  search/  product/  cart/
+│   ├── navigation/  catalogue/  search/  product/  cart/  checkout/
 ├── allure.properties  cucumber.properties  log4j2.xml
 
 config/checkstyle.xml  config/pmd-rules.xml    правила перевірки коду
@@ -109,10 +124,10 @@ BaseClass.java                         дочекатися видимості �
 wrapper (`gradlew`).
 
 ```powershell
-# Усі сценарії (38), браузер без вікна, 2 паралельні потоки
+# Усі сценарії (39), браузер без вікна, 2 паралельні потоки
 ./gradlew test
 
-# Лише smoke (23 найважливіші сценарії)
+# Лише smoke (24 найважливіші сценарії)
 ./gradlew test "-Dcucumber.filter.tags=@smoke"
 
 # Один розділ або комбінація тегів
@@ -179,8 +194,9 @@ wrapper (`gradlew`).
 | Cart | Товар, доданий з каталогу, з'являється в кошику | smoke |
 | | Два різні товари обидва в кошику | regression |
 | | Кількість зі сторінки товару (1 і 4) зберігається в кошику з правильною сумою | regression |
+| Checkout | Зареєстрований користувач бачить у замовленні товари, суму і свою адресу; далі відкривається оплата (**зразковий тест**, тег `@reference`) | smoke |
 
-Усього **38 сценаріїв**, з них **23** у smoke.
+Усього **39 сценаріїв**, з них **24** у smoke.
 
 ## Важливі рішення
 
