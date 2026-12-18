@@ -18,6 +18,7 @@ public class CartPage extends BaseClass {
     private final SelenideElement cartTable = $(By.xpath("//table[@id='cart_info_table']"));
     private final ElementsCollection productNames = $$(By.xpath("//table[@id='cart_info_table']//td[@class='cart_description']/h4"));
     private final SelenideElement emptyCartMessage = $(By.xpath("//*[@id='empty_cart']"));
+    private final SelenideElement proceedToCheckoutBtn = $(By.xpath("//a[contains(@class,'check_out') and text()='Proceed To Checkout']"));
 
     private SelenideElement getProductRow(String productName) {
         return $(By.xpath("//table[@id='cart_info_table']//tr[.//td[@class='cart_description']/h4[normalize-space()=\""
@@ -43,6 +44,10 @@ public class CartPage extends BaseClass {
 
     public String getProductTotal(String productName) {
         return getTextOfVisibleElement(getProductRow(productName).$(By.xpath(".//p[@class='cart_total_price']")));
+    }
+
+    public void clickOnProceedToCheckoutBtn() {
+        clickOnVisibleElement(proceedToCheckoutBtn);
     }
 
     public boolean isCartEmpty() {

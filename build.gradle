@@ -21,6 +21,7 @@ ext {
     assertjVersion = '3.27.3'
     lombokVersion = '1.18.48'
     log4jVersion = '2.26.1'
+    restAssuredVersion = '7.0.1'
 }
 
 dependencies {
@@ -28,6 +29,9 @@ dependencies {
     implementation "io.qameta.allure:allure-selenide:${allureVersion}"
     implementation "org.apache.logging.log4j:log4j-api:${log4jVersion}"
     implementation "org.assertj:assertj-core:${assertjVersion}"
+    implementation "io.rest-assured:rest-assured:${restAssuredVersion}"
+    implementation "io.rest-assured:json-path:${restAssuredVersion}"
+    implementation "io.qameta.allure:allure-rest-assured:${allureVersion}"
 
     compileOnly "org.projectlombok:lombok:${lombokVersion}"
     annotationProcessor "org.projectlombok:lombok:${lombokVersion}"
