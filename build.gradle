@@ -1,0 +1,117 @@
+plugins {
+    id 'java'
+    id 'checkstyle'
+    id 'pmd'
+    id 'io.qameta.allure' version '3.0.0'
+}
+
+group = 'com.automationexercise'
+version = '2.0.0'
+
+repositories {
+    mavenCentral()
+}
+
+ext {
+    selenideVersion = '7.13.0'
+    cucumberVersion = '7.34.9'
+    testNgVersion = '7.12.0'
+    allureVersion = '2.35.6'
+    allureReportVersion = '2.46.2'
+    assertjVersion = '3.27.3'
+    lombokVersion = '1.18.48'
+    log4jVersion = '2.26.1'
+}
+
+dependencies {
+    implementation "com.codeborne:selenide:${selenideVersion}"
+    implementation "io.qameta.allure:allure-selenide:${allureVersion}"
+    implementation "org.apache.logging.log4j:log4j-api:${log4jVersion}"
+    implementation "org.assertj:assertj-core:${assertjVersion}"
+
+    compileOnly "org.projectlombok:lombok:${lombokVersion}"
+    annotationProcessor "org.projectlombok:lombok:${lombokVersion}"
+    testCompileOnly "org.projectlombok:lombok:${lombokVersion}"
+    testAnnotationProcessor "org.projectlombok:lombok:${lombokVersion}"
+
+    testImplementation "io.cucumber:cucumber-java:${cucumberVersion}"
+    testImplementation "io.cucumber:cucumber-testng:${cucumberVersion}"
+    testImplementation "io.cucumber:cucumber-picocontainer:${cucumberVersion}"
+    testImplementation "org.testng:testng:${testNgVersion}"
+    testImplementation "io.qameta.allure:allure-cucumber7-jvm:${allureVersion}"
+
+    runtimeOnly "org.apache.logging.log4j:log4j-core:${log4jVersion}"
+    runtimeOnly "org.apache.logging.log4j:log4j-slf4j2-impl:${log4jVersion}"
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+apply from: 'checkstyle.gradle'
+apply from: 'pmd.gradle'
+
+allure {
+    version = allureReportVersion
+    adapter {
+        // Dependencies are declared above; the plugin only builds the report.
+        autoconfigure = false
+        aspectjWeaver = false
+    }
+}
+
+// Settings the test JVM accepts from the command line, e.g.
+// ./gradlew test -Dcucumber.filter.tags="@smoke" -Dheadless=false
+def forwardedProperties = ['baseUrl', 'browser', 'headless', 'browserSize', 'timeout',
+                           'cucumber.filter.tags', 'cucumber.filter.name', 'dataproviderthreadcount']
+
+test {
+    useTestNG()
+    scanForTestClasses = false
+    include '**/RunCucumberTest.class'
+
+    systemProperty 'dataproviderthreadcount', '2'
+    forwardedProperties.each { name ->
+        if (System.getProperty(name) != null) {
+            systemProperty name, System.getProperty(name)
+        }
+    }
+
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+        exceptionFormat = 'full'
+    }
+}
+
+// When rerunFailed is part of the run, the build result is the rerun's: a scenario fails the build
+// only if it failed both times. Both runs stay in the Allure report.
+gradle.taskGraph.whenReady { graph ->
+    if (graph.hasTask(':rerunFailed')) {
+        test.ignoreFailures = true
+    }
+}
+
+// ./gradlew test rerunFailed --continue : runs only the scenarios that failed in "test" once more.
+tasks.register('rerunFailed', Test) {
+    description = 'Runs the scenarios listed in build/cucumber/rerun.txt (failed in the last "test" run).'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useTestNG()
+    scanForTestClasses = false
+    include '**/RunFailedScenariosTest.class'
+    mustRunAfter test
+    onlyIf { file('build/cucumber/rerun.txt').with { it.exists() && it.text.trim() } }
+
+    forwardedProperties.each { name ->
+        if (System.getProperty(name) != null) {
+            systemProperty name, System.getProperty(name)
+        }
+    }
+
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+        exceptionFormat = 'full'
+    }
+}

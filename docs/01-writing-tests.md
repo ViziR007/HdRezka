@@ -6,16 +6,16 @@
 
 ## 1. Що таке автотест
 
-Автотест — це ручний тест-кейс, записаний кодом. Він робить те саме, що й ви руками:
-відкриває сторінку, клікає, вводить текст і **перевіряє результат**.
+Автотест — це ручний тест-кейс, записаний так, щоб його виконував комп'ютер.
+У цьому проєкті тест складається з **трьох шарів**:
 
-Тест-кейс складається з трьох частин, і автотест теж:
+| Шар | Де лежить | Хто його «читає» |
+|---|---|---|
+| **Сценарій** (`.feature`) | `src/test/resources/features/ui/...` | людина: QA, аналітик, менеджер |
+| **Кроки** (step definitions) | `src/test/java/steps/ui/...` | Cucumber: перекладає речення сценарію в код |
+| **Page Objects** | `src/main/java/model/ui/pages/...` | код: знає, де на сторінці кнопки й поля |
 
-| Ручний тест-кейс | Автотест |
-|---|---|
-| Передумова: відкрити каталог | **Arrange** — підготувати стан |
-| Крок: вибрати бренд Polo | **Act** — зробити дію |
-| Очікуваний результат: 6 товарів | **Assert** — перевірити результат |
+Сценарій каже **що** перевіряємо, кроки — **якими діями**, Page Object — **де саме** на сторінці.
 
 ## 2. Що автоматизувати, а що ні
 
@@ -26,319 +26,403 @@
 
 **Не автоматизуйте:**
 - те, що перевіряють один раз;
-- дизайн «на око» (колір, відступи, чи гарно виглядає);
+- дизайн «на око» (колір, відступи);
 - те, що часто змінюється, поки фіча не стабілізується;
-- капчі та анти-бот захист: їх для тестів вимикають на тестовому середовищі,
-  а не обходять.
+- капчі та анти-бот захист: їх для тестів вимикають на тестовому середовищі, а не обходять.
 
-**Smoke** — короткий набір найважливіших тестів («сайт загалом живий»).
-**Regression** — повний набір. У нас smoke позначено тегом `@Tag("smoke")`.
-
-## 3. Від тест-кейсу до коду: приклад
-
-**Тест-кейс:**
-
-> **Назва:** Фільтр за брендом показує стільки товарів, скільки написано біля бренду
-> 1. Відкрити `/products`.
-> 2. Запам'ятати число біля бренду Polo, наприклад `(6)`.
-> 3. Клікнути Polo.
->
-> **Очікується:** заголовок «Brand - Polo Products», на сторінці 6 товарів.
-
-**Автотест** (`BrandFilterTest`):
-
-```java
-@Test
-@DisplayName("Brand page shows as many products as the counter in the filter")
-void brandShowsAsManyProductsAsItsCounter() {
-    // Arrange
-    ProductsPage catalogue = ProductsPage.openPage();
-    int expectedCount = catalogue.sidebar().productCountShownFor(Brand.POLO);
-
-    // Act
-    ProductListPage page = catalogue.sidebar().selectBrand(Brand.POLO);
-
-    // Assert
-    assertThat(page.title()).isEqualToIgnoringCase("Brand - Polo Products");
-    assertThat(page.productCount()).isEqualTo(expectedCount);
-}
-```
-
-Код читається майже як тест-кейс. Саме цього й треба досягати.
+Теги в нас: `@smoke` — найважливіше, «сайт загалом живий»; `@regression` — решта.
+Плюс тег розділу на рівні Feature: `@navigation`, `@catalogue`, `@search`, `@product`, `@cart`.
 
 ---
 
-## 4. Дванадцять правил хорошого автотесту
+## 3. Шар 1: сценарій (Gherkin)
 
-### Правило 1. Один тест перевіряє одну поведінку
+Сценарій пишуть мовою **Gherkin**: ключові слова англійською й прості речення.
 
-❌ Погано: один тест на все — і пошук, і фільтр, і кошик.
-Якщо він впаде, незрозуміло, що саме зламалося.
+```gherkin
+@catalogue @brandFilter                       ← теги для всієї Feature
+Feature: Brand filter                          ← що тестуємо
+  As a shopper I want to filter products by brand
 
-✅ Добре: `searchIsCaseInsensitive`, `searchWithNoMatches`, `addProductFromCatalogue` —
-окремі тести. За назвою впалого тесту одразу видно, що зламалося.
+  Background:                                  ← виконується перед КОЖНИМ сценарієм цього файлу
+    Given user opens products page
 
-### Правило 2. Назва пояснює, що перевіряється
-
-❌ `test1()`, `checkSearch()`
-✅ `@DisplayName("Search for a word no product has shows no results")`
-
-Добра назва відповідає на питання: **що робимо і що має статися**.
-
-### Правило 3. Структура Arrange → Act → Assert
-
-Розділяйте тест на три блоки порожнім рядком. Не змішуйте дії й перевірки.
-
-### Правило 4. Ніколи не використовуйте `Thread.sleep`
-
-❌ Погано:
-```java
-button.click();
-Thread.sleep(5000);   // а якщо сторінка вантажилась 6 секунд? А якщо 1?
+  @smoke
+  Scenario: Every product on the "Mast & Harbour" page is of that brand
+    When user selects brand "Mast & Harbour" in sidebar
+    Then details page of every listed product shows brand "Mast & Harbour"
 ```
 
-✅ Добре:
-```java
-button.click();
-modal.shouldBe(visible);   // чекає, ДОКИ з'явиться (до 10 с), і йде далі одразу
+| Слово | Значення |
+|---|---|
+| `Given` | передумова, стан до дії |
+| `When` | дія, яку перевіряємо |
+| `Then` | очікуваний результат |
+| `And` / `But` | продовження попереднього слова |
+| `Background` | спільні `Given` для всіх сценаріїв файлу |
+
+### Scenario Outline: один сценарій, багато даних
+
+Замість 8 однакових сценаріїв для 8 брендів пишемо один шаблон і таблицю:
+
+```gherkin
+  Scenario Outline: Brand "<brand>" page shows as many products as its counter
+    Given user remembers the product counter of brand "<brand>"
+    When user selects brand "<brand>" in sidebar
+    Then number of listed products equals the remembered counter
+    Examples:
+      | brand          |
+      | Polo           |
+      | H&M            |
+      | Mast & Harbour |
 ```
 
-Selenide сам чекає на елементи. Методи `shouldBe`, `shouldHave`, `click`, `text`
-чекають, поки елемент з'явиться. `Thread.sleep` або робить тести повільними,
-або нестабільними. Найчастіше і те, і те.
+Cucumber запустить сценарій стільки разів, скільки рядків у `Examples`, і підставить
+значення замість `<brand>`.
 
-### Правило 5. Обирайте надійні селектори
+### Таблиця даних (DataTable): багато полів в одному кроці
 
-Селектор — це «адреса» елемента на сторінці. Від найкращого до найгіршого:
+```gherkin
+    Then product details are:
+      | Name     | Blue Top     |
+      | Category | Women > Tops |
+      | Price    | Rs. 500      |
+```
+
+У коді таблиця приходить як `Map<String, String>` (див. `ProductDetailsSteps`).
+
+### Правила хорошого сценарію
+
+1. **Пишіть мовою користувача, а не мовою коду.**
+   - ❌ `When user clicks xpath "//a[@href='/products']"`
+   - ✅ `When user clicks on "Products" link in header`
+2. **Один сценарій — одна поведінка.** Назва (`Scenario:`) каже, що має статися.
+3. **`When` — одна дія.** Якщо дій кілька, то або це підготовка (у `Given`), або два сценарії.
+4. **`Then` перевіряє результат, а не робить дії.**
+5. **Перевикористовуйте кроки.** Перш ніж писати новий крок, пошукайте схожий (Ctrl+Shift+F
+   по тексту в `steps/`). `user opens products page` уже є — не пишіть `I go to catalogue`.
+6. **Без деталей реалізації.** У сценарії немає таймаутів, локаторів і назв класів.
+
+---
+
+## 4. Шар 2: кроки (step definitions)
+
+Кожне речення сценарію пов'язане з методом через анотацію з тим самим текстом:
+
+```java
+public class FilterSteps {
+
+    private final SidebarBlock sidebarBlock = new SidebarBlock();
+    private final ProductListPage productListPage = new ProductListPage();
+    private final WorldOfData worldOfData;
+
+    public FilterSteps(WorldOfData worldOfData) {          // ← PicoContainer передасть сюди дані сценарію
+        this.worldOfData = worldOfData;
+    }
+
+    @When("user selects brand {string} in sidebar")       // ← {string} = текст у лапках зі сценарію
+    public void userSelectsBrandInSidebar(String brand) {
+        sidebarBlock.selectBrand(BrandEnum.of(brand));
+    }
+
+    @Then("number of listed products equals the remembered counter")
+    public void numberOfListedProductsEqualsTheRememberedCounter() {
+        assertThat(productListPage.getProductsCount())
+                .isEqualTo(worldOfData.getExpectedProductCount());
+    }
+}
+```
+
+Параметри в тексті кроку: `{string}` — у лапках, `{int}` — ціле число, `{word}` — одне слово.
+
+### Як передати значення між кроками: `WorldOfData`
+
+Часто `Given` щось запам'ятовує, а `Then` це перевіряє. Для цього є `WorldOfData`:
+
+```java
+@Given("user remembers the product counter of brand {string}")
+public void userRemembersTheProductCounterOfBrand(String brand) {
+    worldOfData.setExpectedProductCount(sidebarBlock.getProductCountShownForBrand(BrandEnum.of(brand)));
+}
+```
+
+PicoContainer створює **новий** `WorldOfData` на кожен сценарій і передає **той самий** об'єкт
+усім класам кроків цього сценарію. Тому паралельні сценарії не заважають один одному.
+❌ Ніколи не зберігайте такі дані в `static` полях: паралельні сценарії перезапишуть їх.
+
+### Правила для кроків
+
+- **У кроці немає локаторів.** Лише виклики Page Objects і перевірки.
+- **Перевірки (`assertThat`) — тільки в `Then`-кроках.** Page Object повертає значення,
+  а крок вирішує, правильне воно чи ні.
+- **Один клас кроків — один розділ** (`CartSteps`, `SearchSteps`...). Спільні кроки для всіх
+  списків товарів — у `ProductListSteps`.
+- **Конкретні перевірки.**
+  - ❌ `assertThat(cart.getProductNames()).isNotEmpty();` — «щось там є».
+  - ✅ `assertThat(cart.getProductNames()).containsExactlyInAnyOrderElementsOf(remembered);`
+- **Soft assertions**, коли перевіряєте багато полів чи товарів: побачите всі розбіжності
+  одразу, а не лише першу. Не забудьте `softly.assertAll()` в кінці.
+
+---
+
+## 5. Шар 3: Page Objects і `BaseClass`
+
+Page Object знає **де** елементи й **як** з ними працювати. Кожен наслідує `BaseClass`.
+
+```java
+public class ProductsPage extends ProductListPage {
+
+    private final SelenideElement searchField = $(By.xpath("//input[@id='search_product']"));
+    private final SelenideElement searchBtn = $(By.xpath("//button[@id='submit_search']"));
+
+    public void searchProduct(String query) {
+        setValueToVisibleElement(searchField, query);    // ← дії з BaseClass
+        clickOnVisibleElement(searchBtn);
+        waitForListTitle(SEARCHED_PRODUCTS_TITLE);
+    }
+}
+```
+
+### Навіщо `BaseClass`
+
+У ньому зібрано дії, з яких будуються всі сторінки: `openPage`, `clickOnVisibleElement`,
+`clickOnVisibleElementWithScrollTo`, `setValueToVisibleElement`, `hoverOnElement`,
+`getTextOfVisibleElement`, `isElementDisplayedWithWait` тощо. Кожна дія **сама чекає**,
+поки елемент стане видимим. Тому:
+- Page Objects короткі й однакові на вигляд;
+- якщо треба змінити, як ми клікаємо (наприклад, додати лог), правимо одне місце;
+- ніде немає `Thread.sleep`.
+
+### Правила для Page Objects
+
+- **Назви методів — що робить користувач:** `clickOnAddToCartBtn`, `selectBrand`, `getProductName`.
+- **Методи повертають дані, а не перевіряють їх.** `getModalTitle()` повертає текст, а
+  `assertThat` — у кроці.
+- **Блоки, що повторюються на різних сторінках** (меню, бічна панель, спливаюче вікно) —
+  окремі класи в `pages/common/`.
+- **Константи й тестові дані — у `params/`**, а не «магічними» рядками в коді.
+
+### Локатори: як писати XPath
+
+У проєкті локатори пишуться через `By.xpath(...)`. Обирайте найстабільнішу «зачіпку»:
 
 | Пріоритет | Приклад | Коментар |
 |---|---|---|
-| 1. `id` | `$("#search_product")` | унікальний, рідко змінюється |
-| 2. `data-*` атрибут | `$("[data-product-id='1']")` | спеціально для тестів, якщо розробники додали |
-| 3. Осмислений клас або атрибут | `$(".brands-name a[href='/brand_products/Polo']")` | добре, якщо клас означає зміст, а не стиль |
-| 4. Текст | `$(byText("Add to cart"))` | ламається при зміні тексту чи мови |
-| ❌ Ніколи | `$x("/html/body/div[3]/div/div[2]/a[5]")` | ламається від будь-якої зміни верстки |
+| 1. `id` | `//input[@id='search_product']` | унікальний, рідко змінюється |
+| 2. `data-*` атрибут | `//*[@data-cy='confirm']` | спеціально для тестів, якщо розробники додали |
+| 3. Осмислений атрибут чи клас | `//div[@class='brands-name']//a[@href='/brand_products/Polo']` | добре, якщо клас означає зміст, а не стиль |
+| 4. Текст | `//a[normalize-space()='Add to cart']` | ламається при зміні тексту чи мови |
+| ❌ Ніколи | `/html/body/div[3]/div/div[2]/a[5]` | ламається від будь-якої зміни верстки |
 
-**Як перевірити селектор:** відкрийте DevTools (F12) → вкладка Elements →
-натисніть Ctrl+F → вставте селектор. Праворуч побачите `1 of 1`.
-Якщо `1 of 5`, селектор неунікальний.
+Корисні прийоми XPath:
 
-> Порада: у реальній команді попросіть розробників додавати `data-testid`
-> до важливих елементів. Це найкращий подарунок для автоматизатора.
+| Що | XPath |
+|---|---|
+| атрибут дорівнює | `//input[@id='quantity']` |
+| клас містить слово | `//h2[contains(@class,'title')]` |
+| текст без зайвих пробілів | `//h4[normalize-space()='Blue Top']` |
+| текст починається з | `//p[starts-with(normalize-space(),'Category:')]` |
+| елемент усередині іншого | `//div[@id='cartModal']//button` |
+| N-й елемент зі списку | `(//div[@class='product-image-wrapper'])[2]` |
+| рядок таблиці, що містить текст | `//tr[.//h4[normalize-space()='Blue Top']]` |
+| пошук від знайденого елемента | `card.$(By.xpath(".//p"))` ← крапка на початку! |
 
-### Правило 6. Селектори живуть лише в Page Object
+**Як перевірити локатор:** F12 → вкладка Elements → Ctrl+F → вставте XPath.
+Праворуч має бути `1 of 1`. Якщо `1 of 5`, локатор неунікальний.
 
-❌ Погано, селектор прямо в тесті:
-```java
-$("#search_product").setValue("jeans");
-$("#submit_search").click();
-```
-
-✅ Добре, тест говорить мовою користувача:
-```java
-ProductsPage.openPage().search("jeans");
-```
-
-Якщо розробники змінять `id` поля пошуку, ви виправите **один рядок у
-`ProductsPage`**, а не 20 тестів.
-
-### Правило 7. Тести незалежні один від одного
-
-Кожен тест має проходити:
-- сам по собі;
-- у будь-якому порядку;
-- паралельно з іншими.
-
-❌ Тест 2 розраховує, що тест 1 уже додав товар у кошик.
-✅ Тест сам готує все потрібне. У нас `BaseTest` закриває браузер після кожного тесту,
-тож кожен стартує з порожнім кошиком.
-
-### Правило 8. Перевіряйте конкретний результат
-
-❌ Слабко: `assertThat(page.productCount()).isPositive();` — «щось там є».
-✅ Сильно: `assertThat(page.productCount()).isEqualTo(expectedCount);`
-
-❌ Слабко: `assertThat(cart.isEmpty()).isFalse();`
-✅ Сильно: `assertThat(cart.productNames()).containsExactly("Blue Top");`
-
-Чим точніша перевірка, тим більше помилок вона ловить.
-
-### Правило 9. Тест має вміти впасти
-
-Тест, який ніколи не падає, нічого не перевіряє. Після написання тесту **зламайте його
-навмисно**: змініть очікуване значення (`"Blue Top"` → `"Red Top"`) і переконайтеся, що
-тест став червоним, а повідомлення про помилку зрозуміле. Потім поверніть як було.
-
-### Правило 10. Жодних `if` і `try/catch` у тестах
-
-❌ Погано:
-```java
-if (cart.isEmpty()) {
-    System.out.println("Кошик порожній");   // тест ПРОЙДЕ, хоча баг є!
-} else {
-    assertThat(...);
-}
-```
-
-Тест має йти одним прямим шляхом. Якщо результат може бути різним,
-це два різні тести або нестабільне середовище, яке треба виправити.
-
-### Правило 11. Без «магічних» значень
-
-❌ `open("/category_products/6");` — що таке 6?
-✅ `Category.MEN_JEANS.path()` — зрозуміло без коментаря.
-
-Тестові дані зберігайте в `enum`, константах або окремих класах (у нас пакет `data/`).
-
-### Правило 12. Soft assertions, коли полів багато
-
-Звичайний `assertThat` зупиняє тест на першій помилці. Якщо перевіряєте 6 полів товару,
-краще побачити **всі** розбіжності одразу:
-
-```java
-SoftAssertions softly = new SoftAssertions();
-softly.assertThat(details.name()).isEqualTo("Blue Top");
-softly.assertThat(details.brand()).isEqualTo("Polo");
-softly.assertThat(details.price()).isEqualTo("Rs. 500");
-softly.assertAll();   // ← без цього рядка нічого не перевіриться!
-```
+> Реальний випадок із проєкту: посилання «Products» у меню починається з іконки-символу,
+> тому `normalize-space()='Products'` його не знаходив. Рішення:
+> `normalize-space(text()[last()])='Products'` — порівнюємо лише останній текстовий вузол.
 
 ---
 
-## 5. Покроково: додаємо новий тест від нуля
+## 6. Hooks: що відбувається до й після сценарію
 
-Приклад: перевіримо, що підписка у футері показує повідомлення про успіх.
+`steps/Hooks.java`:
 
-**Крок 1. Пройдіть сценарій руками.** Відкрийте сайт, прокрутіть униз, введіть email
-у поле Subscription, натисніть стрілку. Що з'явилося? Зеленим: «You have been
-successfully subscribed!»
+| Хук | Що робить |
+|---|---|
+| `@Before(order = 0)` | налаштовує Selenide (один раз) і пише в лог початок сценарію |
+| `@After(order = 90)` | якщо сценарій упав, додає скріншот у звіт |
+| `@After(order = 80)` | закриває браузер, тож наступний сценарій стартує з чистим кошиком |
 
-**Крок 2. Знайдіть селектори.** F12 → клікніть правою кнопкою по полю → Inspect.
-Шукайте `id`: поле `#susbscribe_email`, кнопка `#subscribe`, повідомлення
-`#success-subscribe`. Перевірте кожен через Ctrl+F у вкладці Elements.
+`@Before` виконуються від меншого `order` до більшого, `@After` — навпаки.
 
-**Крок 3. Запишіть тест-кейс словами** (можна коментарем або в Jira):
-відкрити головну → ввести email → натиснути кнопку → бачимо повідомлення.
+---
 
-**Крок 4. Додайте Page Object.** Футер є на всіх сторінках, тому це компонент
-`components/Footer.java`:
+## 7. Покроково: додаємо новий тест від нуля
 
-```java
-public class Footer {
-    private final SelenideElement emailInput = $("#susbscribe_email");
-    private final SelenideElement subscribeButton = $("#subscribe");
-    private final SelenideElement successMessage = $("#success-subscribe");
+Приклад: підписка у футері показує повідомлення про успіх.
 
-    @Step("Subscribe with email {email}")
-    public Footer subscribe(String email) {
-        emailInput.scrollTo().setValue(email);
-        subscribeButton.click();
-        return this;
-    }
+**Крок 1. Пройдіть сценарій руками.** Відкрийте сайт, прокрутіть униз, введіть email у поле
+Subscription, натисніть стрілку. З'являється «You have been successfully subscribed!»
 
-    public String successMessage() {
-        return successMessage.shouldBe(visible).text();
-    }
-}
+**Крок 2. Знайдіть локатори** (F12 → Inspect): поле `//input[@id='susbscribe_email']`,
+кнопка `//button[@id='subscribe']`, повідомлення `//div[@id='success-subscribe']`.
+Перевірте кожен через Ctrl+F.
+
+**Крок 3. Напишіть сценарій** `src/test/resources/features/ui/footer/Subscription.feature`:
+
+```gherkin
+@footer
+Feature: Subscription
+  As a shopper I want to subscribe to news
+
+  @regression
+  Scenario: Subscribing with a valid email shows a success message
+    Given user opens home page
+    When user subscribes with email "test@example.com"
+    Then subscription message "You have been successfully subscribed!" is displayed
 ```
 
-І метод у `BasePage`: `public Footer footer() { return new Footer(); }`
+`user opens home page` уже існує — перевикористовуємо.
 
-**Крок 5. Напишіть тест** у новому класі `tests/SubscriptionTest.java`:
-
-```java
-@Epic("Marketing")
-@Feature("Subscription")
-class SubscriptionTest extends BaseTest {
-
-    @Test
-    @DisplayName("Subscribing with a valid email shows a success message")
-    void subscribeWithValidEmail() {
-        HomePage home = HomePage.openPage();
-
-        String message = home.footer().subscribe("test@example.com").successMessage();
-
-        assertThat(message).isEqualTo("You have been successfully subscribed!");
-    }
-}
-```
-
-**Крок 6. Запустіть лише цей тест, з вікном браузера:**
+**Крок 4. Запустіть, щоб побачити заготовки кроків.** Cucumber підкаже, яких кроків бракує,
+і надрукує готові заготовки методів:
 
 ```powershell
-./gradlew test --tests "*SubscriptionTest" -Dheadless=false
+./gradlew test "-Dcucumber.filter.tags=@footer"
 ```
 
-**Крок 7. Зламайте навмисно** (правило 9), переконайтеся, що тест падає, і поверніть як було.
+**Крок 5. Додайте Page Object** `src/main/java/model/ui/pages/common/FooterBlock.java`:
 
-**Крок 8. Запустіть усі тести**, щоб переконатися, що нічого іншого не зламалось:
-`./gradlew test`.
+```java
+public class FooterBlock extends BaseClass {
 
-**Крок 9. Закомітьте** у свою гілку й відкрийте Pull Request
+    private final SelenideElement subscribeEmailField = $(By.xpath("//input[@id='susbscribe_email']"));
+    private final SelenideElement subscribeBtn = $(By.xpath("//button[@id='subscribe']"));
+    private final SelenideElement successMessage = $(By.xpath("//div[@id='success-subscribe']"));
+
+    public void subscribe(String email) {
+        setValueToVisibleElement(subscribeEmailField, email);
+        clickOnVisibleElementWithScrollTo(subscribeBtn);
+    }
+
+    public String getSuccessMessage() {
+        return getTextOfVisibleElement(successMessage);
+    }
+}
+```
+
+**Крок 6. Додайте кроки** `src/test/java/steps/ui/footer/FooterSteps.java`:
+
+```java
+public class FooterSteps {
+
+    private final FooterBlock footerBlock = new FooterBlock();
+
+    @When("user subscribes with email {string}")
+    public void userSubscribesWithEmail(String email) {
+        footerBlock.subscribe(email);
+    }
+
+    @Then("subscription message {string} is displayed")
+    public void subscriptionMessageIsDisplayed(String expectedMessage) {
+        assertThat(footerBlock.getSuccessMessage()).isEqualTo(expectedMessage);
+    }
+}
+```
+
+**Крок 7. Запустіть з вікном браузера:**
+
+```powershell
+./gradlew test "-Dcucumber.filter.tags=@footer" -Dheadless=false
+```
+
+**Крок 8. Зламайте навмисно.** Змініть очікуваний текст у сценарії, переконайтеся, що тест
+падає з зрозумілим повідомленням, і поверніть як було. Тест, який ніколи не падає, нічого
+не перевіряє.
+
+**Крок 9. Перевірте код і всі тести:**
+
+```powershell
+./gradlew checkstyleMain checkstyleTest pmdMain pmdTest
+./gradlew test
+```
+
+**Крок 10. Закомітьте** у свою гілку й відкрийте Pull Request
 (див. [02-github-and-ci.md](02-github-and-ci.md)).
 
 ---
 
-## 6. Тест упав — що робити
+## 8. Тест упав — що робити
 
-1. **Прочитайте повідомлення в консолі.** AssertJ пише, що очікувалося і що прийшло:
+1. **Прочитайте повідомлення в консолі.** AssertJ пише, що очікувалося й що прийшло:
    ```
    expected: "Rs. 500"
     but was: "Rs. 400"
    ```
-   Selenide пише, який елемент не знайшовся і скільки чекав:
+   Selenide пише, який елемент не знайшовся, скільки чекав і де зберіг HTML сторінки:
    ```
-   Element not found {#cartModal}
+   Element not found {By.xpath: //div[@id='cartModal']}
+   Page source: file:/.../build/reports/tests/1797596508887.1.html
    Timeout: 10 s.
    ```
-2. **Відкрийте звіт Allure** (`./gradlew allureServe`): там кроки тесту і **скріншот
-   у момент падіння**.
-3. **Запустіть з вікном** (`-Dheadless=false`) і подивіться, що відбувається.
-4. **Вирішіть, чий це баг:**
+2. **Відкрийте звіт Allure** (`./gradlew allureServe`): кроки сценарію і скріншот у момент падіння.
+3. **Подивіться збережений HTML сторінки** (шлях після `Page source:`).
+4. **Запустіть з вікном**: `-Dheadless=false -Ddataproviderthreadcount=1`.
+5. **Вирішіть, чий це баг:**
    - сайт поводиться неправильно → **баг продукту**, заводимо в Jira;
-   - змінилась верстка, і селектор застарів → виправляємо Page Object;
-   - тест інколи проходить, інколи ні → **flaky-тест**, див. нижче.
+   - змінилась верстка й локатор застарів → виправляємо Page Object;
+   - падає через середовище (сайт перевантажений, перевірка на бота) → це не баг тесту
+     й не баг продукту; див. нижче.
 
-## 7. Нестабільні (flaky) тести
+> Реальний випадок із проєкту: 3 сценарії пошуку впали з `Element not found`. У збереженому
+> HTML було «This website is under heavy load (queue full)». Тести були правильні, просто
+> три паралельні браузери перевантажили сайт. Рішення: 2 потоки замість 3 і `rerunFailed`.
 
-Flaky-тест то проходить, то падає без змін у коді. Це найбільший ворог автоматизації:
-команда перестає довіряти тестам.
+## 9. Нестабільні (flaky) тести
+
+Flaky-тест то проходить, то падає без змін у коді. Через них команда перестає довіряти тестам.
 
 | Причина | Як лікувати |
 |---|---|
-| `Thread.sleep` або відсутність очікування | `shouldBe(visible)`, `shouldHave(text(...))` |
-| Реклама, cookie-банер, попап перекриває кнопку | закрити його або заблокувати (у нас — `BaseTest`) |
-| Тести залежать один від одного | кожен тест готує свої дані сам |
-| Анімація: клік раніше, ніж елемент доїхав | чекати на кінцевий стан елемента |
+| `Thread.sleep` або відсутність очікування | дії `BaseClass`, які самі чекають |
+| Реклама, cookie-банер, попап перекриває кнопку | закрити або заблокувати (у нас `Browser`) |
+| Сценарії залежать один від одного | свіжий браузер і `WorldOfData` на кожен сценарій |
+| Дані в `static` полях при паралельному запуску | лише `WorldOfData` |
+| Сайт не витримує навантаження | менше потоків (`dataproviderthreadcount`) |
 | Дані на сервері змінюються | брати очікування з самої сторінки, а не хардкодити |
 
-❌ **Не лікуйте flaky-тест повторним запуском** («перезапусти, і пройде»).
-Знайдіть причину.
+Від перевантаження сайту в проєкті три захисти: 2 потоки замість 3; `openPage` у `BaseClass`
+розпізнає сторінку «under heavy load» і пробує ще раз; `./gradlew test rerunFailed` перезапускає
+впалі сценарії, і збірка червона, лише якщо сценарій упав двічі.
 
-## 8. Чекліст перед комітом
+`rerunFailed` — це другий шанс для падінь через **середовище**. Він не лікує flaky-тест:
+сценарій, що падає двічі, — справжня проблема, а перше падіння лишається у звіті.
+Якщо сценарій регулярно проходить лише з другого разу, шукайте причину, а не покладайтеся на повтор.
 
-- [ ] Назва тесту пояснює, що перевіряється
-- [ ] Структура Arrange / Act / Assert
-- [ ] Немає `Thread.sleep`
-- [ ] Немає селекторів у класі тесту, вони в Page Object
-- [ ] Перевірки конкретні, не «щось є»
+## 10. Чекліст перед комітом
+
+- [ ] Сценарій написано мовою користувача, назва пояснює, що перевіряється
+- [ ] Перевикористано наявні кроки, де можна
+- [ ] У кроках немає локаторів; `assertThat` — лише в `Then`
+- [ ] У Page Objects немає перевірок, а дії йдуть через `BaseClass`
+- [ ] Немає `Thread.sleep` і `static` даних сценарію
+- [ ] Перевірки конкретні, а не «щось є»
 - [ ] Тест падає, якщо зламати те, що він перевіряє
-- [ ] Тест проходить сам по собі й разом з усіма (`./gradlew test`)
-- [ ] Стоять `@DisplayName`, `@Feature`, `@Severity`, а для важливих — `@Tag("smoke")`
+- [ ] Стоять теги: розділ на Feature і `@smoke` або `@regression` на сценарії
+- [ ] `./gradlew checkstyleMain checkstyleTest pmdMain pmdTest` без помилок
+- [ ] `./gradlew test` зелений
 - [ ] Немає паролів, токенів і особистих даних у коді
 
-## 9. Словник
+## 11. Словник
 
 | Термін | Що означає |
 |---|---|
-| **Page Object** | клас, що описує сторінку: її елементи і дії з ними |
-| **Selector / локатор** | «адреса» елемента: `#id`, `.class`, `[attr='x']` |
-| **Assertion** | перевірка: `assertThat(факт).isEqualTo(очікування)` |
-| **Soft assertion** | перевірка, яка не зупиняє тест, а збирає всі помилки |
-| **Smoke** | короткий набір найважливіших тестів |
-| **Regression** | повний набір тестів, що перевіряє, що старе не зламалось |
-| **Flaky** | нестабільний тест: то проходить, то падає |
-| **Headless** | браузер без вікна (швидше, так працює CI) |
-| **CI** | автоматичний запуск тестів на сервері при кожній зміні коду |
-| **Параметризований тест** | один тест, який запускається з різними даними |
-| **Fixture / Arrange** | підготовка стану перед перевіркою |
+| **BDD** | Behaviour-Driven Development: тести описують поведінку звичайною мовою |
+| **Gherkin** | мова сценаріїв: Feature, Scenario, Given, When, Then |
+| **Feature-файл** | файл `.feature` зі сценаріями однієї функції |
+| **Step definition** | Java-метод, прив'язаний до речення сценарію |
+| **Scenario Outline** | шаблон сценарію + таблиця `Examples` |
+| **DataTable** | таблиця даних усередині кроку |
+| **Background** | спільні кроки на початку кожного сценарію файлу |
+| **Hook** | код до/після сценарію (`@Before`, `@After`) |
+| **Тег** | мітка `@smoke`, за якою обирають, що запускати |
+| **Page Object** | клас, що описує сторінку: її елементи й дії з ними |
+| **Локатор** | «адреса» елемента: XPath або CSS |
+| **PicoContainer** | бібліотека, що передає спільні об'єкти в класи кроків |
+| **Soft assertion** | перевірка, що збирає всі помилки, а не зупиняється на першій |
+| **Flaky** | нестабільний тест |
+| **Headless** | браузер без вікна |
+| **Checkstyle / PMD** | інструменти, що перевіряють стиль коду й типові помилки |

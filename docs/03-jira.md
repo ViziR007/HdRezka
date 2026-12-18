@@ -17,7 +17,7 @@
 1. Створіть проєкт: **Projects → Create project → Scrum** (або Kanban), ключ, наприклад, `QA`.
 2. На кожен новий тест чи набір тестів — задача:
    - **Summary:** `Automate: brand filter shows correct product count`
-   - **Description:** тест-кейс (передумова, кроки, очікуваний результат,
+   - **Description:** сценарій мовою Gherkin (Given / When / Then,
      див. [01-writing-tests.md](01-writing-tests.md), розділ 3);
    - **Labels:** `automation`, `smoke`.
 3. Статуси: `To Do → In Progress → In Review → Done`.
@@ -155,12 +155,18 @@ Jira Automation — правила «**Якщо** сталося X → **то** 
 Це платні додатки до Jira, де тест-кейси — окремий тип задач, а результати автотестів
 підтягуються в Jira як «Test Execution». Так працюють багато великих команд.
 
-Як це поєднується з нашим проєктом:
-- Gradle після запуску тестів пише результати у форматі JUnit XML:
-  `build/test-results/test/*.xml`;
-- Xray і Zephyr уміють імпортувати цей формат (через свій API або GitHub Action);
-- щоб тест прив'язався до тест-кейсу в Jira, у коді вказують його ключ.
-  Наприклад, Allure підтримує `@TmsLink("QA-45")`: у звіті з'явиться посилання на тест-кейс.
+Як це поєднується з нашим проєктом (Cucumber і Xray добре працюють разом):
+- Cucumber після запуску пише результати у форматі JSON: `build/cucumber/cucumber.json`
+  (це налаштовано в `RunCucumberTest`, плагін `json:`). Xray імпортує саме цей формат
+  через свій REST API, і кожен сценарій стає результатом тесту в Jira;
+- щоб сценарій прив'язався до тест-кейсу в Jira, над ним ставлять тег із ключем задачі:
+  ```gherkin
+  @QA-45 @smoke
+  Scenario: A product added from the catalogue appears in the cart
+  ```
+- Xray вміє й навпаки: тест-кейси пишуть у Jira мовою Gherkin, а перед запуском
+  завантажують їх як `.feature`-файли. Так працюють великі команди, де сценарії
+  погоджують аналітики й QA.
 
 Для навчання достатньо знати, що такий підхід існує. Почніть з варіантів 1–3.
 

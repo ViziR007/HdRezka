@@ -84,7 +84,7 @@ git pull
 # 2. Створити гілку для задачі
 git checkout -b feature/subscription-test
 
-# 3. ...пишемо тест, запускаємо локально: ./gradlew test...
+# 3. ...пишемо сценарій і кроки, запускаємо локально: ./gradlew test...
 
 # 4. Подивитися, що змінилось
 git status
@@ -102,14 +102,13 @@ gh pr create --fill
 ```
 
 Далі:
-1. Перед PR запустіть тести локально: `./gradlew test`. У нашому проєкті CI автоматично
-   не запускається (чому — див. розділ 4.1), тож локальний прогін і є головною перевіркою.
-2. За бажанням запустіть CI для своєї гілки вручну (розділ 4, «Як запустити вручну»):
+1. Перед PR запустіть UI-тести локально: `./gradlew test`. У CI вони автоматично
+   не запускаються (чому — див. розділ 4.1), тож локальний прогін і є головною перевіркою.
+2. На кожен PR автоматично запускається **Code quality**: компіляція, Checkstyle, PMD.
+   Унизу PR видно ✅ або ❌. Якщо ❌, натисніть **Details**, виправте й запуште ще раз.
+3. За бажанням запустіть UI-тести в CI для своєї гілки вручну (розділ 4.2):
    у полі **Use workflow from** оберіть свою гілку.
-3. Коли все ✅ — **Merge pull request** → **Delete branch**.
-
-> У типовому проєкті CI запускається сам на кожен PR, і ✅/❌ видно внизу PR.
-> Для цього в `on:` додають `pull_request:` і `push:` (див. розділ 4.1).
+4. Коли все ✅ — **Merge pull request** → **Confirm merge** → **Delete branch**.
 
 ### Назви гілок
 
@@ -132,18 +131,65 @@ gh pr create --fill
 
 ## 4. Як працює наш CI
 
-Файл: [`.github/workflows/ui-tests.yml`](../.github/workflows/ui-tests.yml). Розберімо його.
+У проєкті два workflow:
+
+| Файл | Коли запускається | Що робить |
+|---|---|---|
+| [`code-quality.yml`](../.github/workflows/code-quality.yml) | сам: на кожен push у `main` і кожен PR | компіляція, Checkstyle, PMD — сайт не потрібен |
+| [`ui-tests.yml`](../.github/workflows/ui-tests.yml) | вручну, кнопкою **Run workflow** | сценарії Cucumber у браузері + звіт Allure |
+
+### Code quality
+
+```yaml
+name: Code quality
+
+# Compiles the code and runs Checkstyle and PMD. It never opens the site,
+# so unlike the UI tests it can run on every push and pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  code-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Compile, Checkstyle and PMD
+        run: |
+          chmod +x gradlew
+          ./gradlew compileTestJava checkstyleMain checkstyleTest pmdMain pmdTest --continue
+
+      - name: Upload Checkstyle and PMD reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: code-quality-reports
+          path: |
+            build/reports/checkstyle
+            build/reports/pmd
+```
+
+### UI tests
 
 ```yaml
 name: UI tests
 
 # Manual runs only: the site shows a bot-verification page to GitHub-hosted runners,
-# so automatic runs on push / pull_request failed for reasons unrelated to the code.
+# so automatic runs failed for reasons unrelated to the code.
 on:
   workflow_dispatch:
     inputs:
       tags:
-        description: "JUnit tag to run (e.g. smoke). Empty = all tests"
+        description: "Cucumber tags, e.g. @smoke or \"@search and not @regression\". Empty = all scenarios"
         required: false
         default: ""
 
@@ -160,17 +206,17 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      # Tests and report run in one Gradle call: a separate `allureReport` call finds no results.
-      # --continue builds the report even when tests fail.
-      - name: Run tests and build Allure report
+      # Tests, the rerun of failed scenarios and the report run in one Gradle call:
+      # a separate `allureReport` call finds no results. --continue builds the report even when tests fail.
+      - name: Run scenarios and build Allure report
         env:
           TAGS: ${{ inputs.tags }}
         run: |
           chmod +x gradlew
           if [ -n "$TAGS" ]; then
-            ./gradlew test allureReport --continue -Ptags="$TAGS"
+            ./gradlew test rerunFailed allureReport --continue -Dcucumber.filter.tags="$TAGS"
           else
-            ./gradlew test allureReport --continue
+            ./gradlew test rerunFailed allureReport --continue
           fi
 
       - name: Upload Allure report
@@ -183,6 +229,17 @@ jobs:
 ```
 
 `uses:` — готова дія від когось (як бібліотека), `run:` — звичайні команди в терміналі.
+
+Що тут важливо:
+- `test rerunFailed allureReport` в **одній** команді Gradle. Якщо запустити звіт окремою
+  командою, Gradle не бачить результатів тестів і звіт виходить порожнім (`NO-SOURCE`).
+- `rerunFailed` — повторний запуск лише впалих сценаріїв (на випадок перевантаження сайту).
+- `--continue` — виконати всі задачі, навіть якщо тести впали. Крок усе одно стане червоним,
+  тож падіння не загубиться.
+- `if: always()` у завантаженні звіту — зберегти його і після падіння тестів.
+- `if-no-files-found: error` — якщо звіту немає, крок впаде, а не мовчки пропуститься.
+- `@v7`, `@v6` — версії дій. Застарілі версії GitHub позначає попередженням;
+  оновлюйте їх (або доручіть це Dependabot, розділ 5.6).
 
 ### 4.1 Чому CI запускається лише вручну
 
@@ -207,36 +264,28 @@ on:
 - **Перевірки на бота не обходять.** Якщо це ваш продукт, просять команду вимкнути
   перевірку для тестового середовища або дозволити IP-адреси CI.
 - **Перезапуск не лікує стабільну проблему.** Ми перезапустили, і результат не змінився.
-- Тому автоматичні запуски вимкнено, а **Run workflow** лишився: так можна перевірити,
-  чи пропускає сайт сервери GitHub знову. Якщо пропускає, поверніть блок `on:` вище.
+- Тому автоматичні запуски UI-тестів вимкнено, а **Run workflow** лишився: так можна
+  перевірити, чи пропускає сайт сервери GitHub знову. Якщо пропускає, поверніть блок `on:` вище.
+- А от перевірці коду сайт не потрібен, тому вона винесена в окремий workflow
+  **Code quality** і йде автоматично. Так кожен PR усе одно отримує ✅/❌.
 
-Що тут важливо:
-- `test allureReport` в **одній** команді Gradle. Якщо запустити звіт окремою командою,
-  Gradle не бачить результатів тестів і звіт виходить порожнім (`NO-SOURCE`).
-- `--continue` — зібрати звіт, навіть якщо тести впали. Сам крок при цьому все одно
-  стане червоним, тож падіння не загубиться.
-- `if: always()` у завантаженні звіту — зберегти його і після падіння тестів.
-- `if-no-files-found: error` — якщо звіту немає, крок впаде, а не мовчки пропуститься.
-- `@v7`, `@v6` — версії дій. Застарілі версії GitHub позначає попередженням;
-  оновлюйте їх (або доручіть це Dependabot, розділ 5.6).
-
-### Як подивитися результат
+### 4.2 Як подивитися результат і запустити вручну
 
 1. Репозиторій → вкладка **Actions**.
 2. Клікніть потрібний запуск, далі job **ui-tests**.
-3. Розгорніть крок **Run tests and build Allure report**: там той самий вивід, що й локально (PASSED/FAILED).
+3. Розгорніть крок **Run scenarios and build Allure report**: там той самий вивід, що й локально (PASSED/FAILED).
 4. Унизу сторінки запуску, в розділі **Artifacts**, завантажте `allure-report`, розпакуйте
    й відкрийте `index.html`. Якщо звіт не відкривається з диска, виконайте в розпакованій
    папці `npx http-server` або `python -m http.server` і відкрийте адресу з консолі.
 
-### Як запустити вручну (наприклад, лише smoke)
-
-**Actions** → **UI tests** (ліворуч) → **Run workflow** → у полі `tags` впишіть `smoke` → **Run workflow**.
+**Запуск вручну (наприклад, лише smoke):** **Actions** → **UI tests** (ліворуч) →
+**Run workflow** → у полі `tags` впишіть `@smoke` → **Run workflow**.
+У поле можна писати й вирази Cucumber: `@search and not @regression`, `@cart or @product`.
 
 Або з консолі:
 
 ```powershell
-gh workflow run ui-tests.yml -f tags=smoke
+gh workflow run ui-tests.yml -f tags=@smoke
 gh run watch
 ```
 
@@ -258,7 +307,7 @@ on:
 Додайте на початок `README.md`, і всі бачитимуть, чи проходять тести:
 
 ```markdown
-![UI tests](https://github.com/ViziR007/HdRezka/actions/workflows/ui-tests.yml/badge.svg)
+![Code quality](https://github.com/ViziR007/HdRezka/actions/workflows/code-quality.yml/badge.svg)
 ```
 
 ### 5.3 Звіт Allure на GitHub Pages (посилання замість завантаження)
@@ -308,15 +357,12 @@ GitHub сам приховує значення секретів у логах (
 
 ### 5.5 Захист гілки main
 
-> Вимога зелених перевірок має сенс, лише коли CI запускається сам на кожен PR.
-> У нашому проєкті з ручним запуском вмикайте тільки «Require a pull request».
-
 Щоб у `main` нічого не потрапляло без PR і зелених тестів:
 **Settings → Branches → Add branch ruleset** (або **Rules → Rulesets**):
 
 - Target: `main`;
 - ✅ Require a pull request before merging;
-- ✅ Require status checks to pass → додайте `ui-tests`;
+- ✅ Require status checks to pass → додайте `code-quality` (UI-тести йдуть вручну, тож їх не додаємо);
 - ✅ Block force pushes.
 
 > Для приватних репозиторіїв на безкоштовному плані ці правила не діють,
@@ -325,7 +371,7 @@ GitHub сам приховує значення секретів у логах (
 ### 5.6 Автооновлення залежностей (Dependabot)
 
 Файл `.github/dependabot.yml`. Раз на тиждень GitHub сам відкриватиме PR з новими
-версіями Selenide, JUnit тощо, і CI перевірить, що нічого не зламалось:
+версіями Selenide, Cucumber тощо, і CI перевірить, що нічого не зламалось:
 
 ```yaml
 version: 2
@@ -355,11 +401,11 @@ updates:
 
 1. Зробіть репозиторій **публічним**.
 2. Праворуч на сторінці репозиторію натисніть ⚙️ біля **About**: додайте опис і теги
-   (topics): `test-automation`, `selenide`, `java`, `junit5`, `allure`, `page-object`,
-   `github-actions`.
+   (topics): `test-automation`, `selenide`, `cucumber`, `bdd`, `testng`, `java`, `allure`,
+   `page-object`, `github-actions`.
 3. У профілі GitHub → **Customize your pins** → закріпіть цей репозиторій.
 4. Додайте бейдж CI (5.2) і посилання на звіт Allure (5.3) на початок README.
 5. Тримайте історію комітів чистою: зрозумілі повідомлення, робота через PR.
-6. У резюме опишіть коротко, наприклад: *«UI test framework: Java 21, Selenide,
-   JUnit 5, Allure, Page Object; 37 tests (search, filters, cart); CI on GitHub Actions
-   with Allure report»* і дайте посилання.
+6. У резюме опишіть коротко, наприклад: *«BDD UI test framework: Java 21, Cucumber,
+   TestNG, Selenide, Page Object, Allure; 38 parallel scenarios (search, filters, cart);
+   Checkstyle and PMD on every PR via GitHub Actions»* і дайте посилання.

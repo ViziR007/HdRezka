@@ -1,0 +1,35 @@
+name: Code quality
+
+# Compiles the code and runs Checkstyle and PMD. It never opens the site,
+# so unlike the UI tests it can run on every push and pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  code-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Compile, Checkstyle and PMD
+        run: |
+          chmod +x gradlew
+          ./gradlew compileTestJava checkstyleMain checkstyleTest pmdMain pmdTest --continue
+
+      - name: Upload Checkstyle and PMD reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: code-quality-reports
+          path: |
+            build/reports/checkstyle
+            build/reports/pmd
